@@ -11,7 +11,7 @@ android {
         applicationId "com.murad.notes"
         minSdk 24
         targetSdk 34
-        versionCode 1
+        versionCode (project.findProperty("ciVersionCode") as String)?.toInteger() ?: 1
         versionName "1.0"
     }
 
