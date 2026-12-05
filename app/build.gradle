@@ -11,15 +11,30 @@ android {
         applicationId "com.murad.notes"
         minSdk 24
         targetSdk 34
+        // Groovy trap se bacho: Elvis `?:` ko argument ke ANDAR rakho.
+        // `versionCode (x as String)?.toInteger() ?: 1` ghalat hai — Elvis
+        // setter ke null result par lagta hai, argument par nahi (run #9 fail).
         versionCode((project.findProperty("ciVersionCode") ?: "1") as int)
-        versionName "1.0"
+        versionName((project.findProperty("ciVersionName") ?: "1.0") as String)
     }
 
     buildTypes {
         release {
+            // DEBUG keystore se sign (Android SDK runner par khud banata hai).
+            // Test app ke liye theek: release APK installable banta hai, aur
+            // bundleRelease bhi chalta hai. Ye PRODUCTION signing NAHI hai —
+            // Play Store ke liye asli keystore chahiye, dekho KEYSTORE-PROD.md.
+            signingConfig signingConfigs.debug
             minifyEnabled false
         }
     }
+
+    lint {
+        // Quality job me lint error dikhe (job orange hoga), lekin
+        // continue-on-error ki wajah se APK build kabhi nahi rukega.
+        abortOnError = true
+    }
+
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
