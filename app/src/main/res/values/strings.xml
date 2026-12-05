@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Notes</string>
+    <string name="hint_note">Note likho...</string>
+    <string name="add_note">Add Note</string>
+    <string name="empty_note">Pehle kuch likho</string>
+    <string name="note_added">Note add ho gaya</string>
+    <string name="note_deleted">Note delete ho gaya</string>
+</resources>
