@@ -6,27 +6,20 @@ on:
     tags: [ 'v*' ]
   workflow_dispatch:
 
-# Fail-proofing 1: nayi push par purani queued/running run cancel ho jaye,
-# taake runs ki bheed na lage (pehle ek dafa 6 runs ek sath lage thay).
 concurrency:
-  group: android-ci
+  group: android-ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Release step ko chahiye; aam pushes par be-zarar hai.
 permissions:
   contents: write
 
 jobs:
   build:
     runs-on: ubuntu-latest
-    # Fail-proofing 4: atak jaye to 20 min baad khud ruk jaye.
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
-      # Web-UI upload exec bit nahi rakhta (gradlew 100644 ban jata
-      # hai) — is liye runner par khud executable banao, warna
-      # "./gradlew: Permission denied" dega.
       - name: Make gradlew executable
         run: chmod +x gradlew
 
@@ -38,28 +31,41 @@ jobs:
 
       - name: Setup Gradle (wrapper)
         uses: gradle/actions/setup-gradle@v6
-        # `gradle-version` JAAN BOOJH KAR NAHI likha: default `wrapper` hai,
-        # version gradle/wrapper/gradle-wrapper.properties se aati hai (8.2).
-        # Isi liye repo me gradlew + gradle/wrapper/ commit hona LAZMI hai
-        # (WRAPPER.md dekho) — warna ./gradlew nahi chalega.
 
-      # Fail-proofing 2: network/cache ki aarzi ghalti par khud 2 dafa aur
-      # try kare; teesri dafa bhi fail ho to hi fail mane. Asli compile
-      # error phir bhi aakhir me fail hoga (exit 1), sirf waqt lagega.
+      - name: Validate versionCode
+        shell: bash
+        env:
+          VERSION_CODE: ${{ github.run_number }}
+        run: |
+          if ! [[ "$VERSION_CODE" =~ ^[0-9]+$ ]]; then
+            echo "::error::Invalid versionCode: must be a positive integer."
+            exit 1
+          fi
+
+          if (( VERSION_CODE < 1 || VERSION_CODE > 2100000000 )); then
+            echo "::error::versionCode must be between 1 and 2100000000. Received: $VERSION_CODE"
+            exit 1
+          fi
+
+          echo "versionCode validation passed: $VERSION_CODE"
+
       - name: Build APKs + AAB
         run: |
           for attempt in 1 2 3; do
             echo "Build attempt $attempt/3"
+
             if ./gradlew assembleDebug assembleRelease bundleRelease \
                  -PciVersionCode=${{ github.run_number }} \
                  -PciVersionName=1.0.${{ github.run_number }}; then
               echo "Build OK on attempt $attempt"
               break
             fi
+
             if [ "$attempt" -eq 3 ]; then
               echo "Build failed after 3 attempts"
               exit 1
             fi
+
             echo "Attempt $attempt failed, retrying in 30s..."
             sleep 30
           done
@@ -85,8 +91,6 @@ jobs:
           path: app/build/outputs/bundle/release/app-release.aab
           retention-days: 30
 
-      # Fail-proofing: summary hamesha chale, aur koi missing file is
-      # step ko fail na kare (har path [ -f ] se check hota hai).
       - name: Build summary
         if: always()
         run: |
@@ -95,22 +99,21 @@ jobs:
             echo ""
             echo "| File | Size |"
             echo "|---|---|"
+
             for f in app/build/outputs/apk/debug/app-debug.apk \
                      app/build/outputs/apk/release/app-release.apk \
                      app/build/outputs/bundle/release/app-release.aab; do
               if [ -f "$f" ]; then
-                echo "| \`$f\` | $(du -h "$f" | cut -f1) |"
+                echo "| `$f` | $(du -h "$f" | cut -f1) |"
               else
-                echo "| \`$f\` | missing |"
+                echo "| `$f` | missing |"
               fi
             done
+
             echo ""
             echo "versionCode: ${{ github.run_number }} | versionName: 1.0.${{ github.run_number }}"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      # Sirf v* tag par: release banao, teeno files attach karo,
-      # commits se changelog auto. Artifacts is se PEHLE upload ho
-      # chuke hote hain, is liye release fail bhi ho to APKs safe hain.
       - name: Create GitHub Release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
@@ -124,13 +127,10 @@ jobs:
   quality:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    # Fail-proofing 3: lint/tests ALAG job me, aur soft hain — in ki
-    # wajah se APK kabhi nahi rukega. Job orange hoga, workflow nahi.
     continue-on-error: true
     steps:
       - uses: actions/checkout@v7
 
-      # Web-UI upload exec bit nahi rakhta — runner par khud executable banao.
       - name: Make gradlew executable
         run: chmod +x gradlew
 
@@ -142,7 +142,6 @@ jobs:
 
       - name: Setup Gradle (wrapper)
         uses: gradle/actions/setup-gradle@v6
-        # `gradle-version` nahi likha: default `wrapper` hai (WRAPPER.md dekho).
 
       - name: Lint + unit tests
         run: ./gradlew lintDebug testDebugUnitTest
